@@ -18,7 +18,7 @@ $client = new Client(clientId: getenv('MM_CLIENT_ID'), secret: getenv('MM_API_SE
 ```php
 $link = $client->paymentLinks->create(
     [
-        'reference' => 'INV-1042',      // required, your unique reference (max 100)
+        'merchant_reference' => 'INV-1042', // required, your reference (max 100)
         'amount' => '25.00',            // required, decimal string
         'currency' => 'USD',            // required, 3 letters
         'title' => 'Invoice 1042',      // optional (max 140)
@@ -40,7 +40,7 @@ $link['id'];     // use with get() / cancel()
 $link['status']; // ACTIVE, PAID, EXPIRED or CANCELLED
 ```
 
-Fields `reference`, `amount` and `currency` are required. The amount comes only
+Fields `merchant_reference`, `amount` and `currency` are required (no `amount` for a free-amount link). The amount comes only
 from the link, never from the customer. Do not mix currencies.
 
 ## List, get, cancel
@@ -92,7 +92,7 @@ Failures throw `MainMoney\Aggregator\Exception\ApiException`
 (`getStatusCode()`, `getErrors()`).
 
 - 400: invalid request (missing or malformed fields).
-- 409: conflict, for example reusing a `reference`, or cancelling a link that
+- 409: conflict, for example reusing a `merchant_reference` already used by a link or a deposit, or cancelling a link that
   is already paid.
 - 401: bad credentials (`AuthenticationException`); 403: missing scope or
   inactive seller.
@@ -103,5 +103,29 @@ Failures throw `MainMoney\Aggregator\Exception\ApiException`
   `paid_at` is set), or filter `list(['status' => 'PAID'])`.
 - Or handle your webhook: the payment is reported with the usual transaction
   webhook; verify it with `$client->webhooks->verify($rawBody, $signature, $secret)`
-  and match on your `reference` / `metadata`. Treat the link status from
+  and match on `payment_link.merchant_reference` / `metadata`. Treat the link status from
   `get()` as the source of truth.
+
+## Two references, reusable links and one-payment overrides
+
+`reference` (`PL...`) is MainMoney's internal reference and the link's identity in webhooks;
+`merchant_reference` is yours. Each payment has its own `merchant_reference` and a `DP...` reference.
+
+```php
+$donate = $client->paymentLinks->getOrCreate([
+    'merchant_reference' => 'DONATE', 'amount_mode' => 'free', 'min_amount' => '1.00',
+    'currency' => 'USD', 'single_use' => false,
+]);                                                      // created once, returned unchanged afterwards
+$existing = $client->paymentLinks->findByMerchantReference('DONATE'); // array|null
+
+$session = $client->paymentLinks->createSession($donate['id'], [
+    'title' => 'Order 42',            // this payer's page only
+    'description' => 'Two shirts',
+    'merchant_reference' => 'ORD-42', // this payment's own reference, must be unused
+    'amount' => '30.00',              // fixed for this payer (free-amount links)
+]);
+header('Location: '.$session['url']); // signed by MainMoney, valid 24 hours
+```
+
+The link itself is never changed. Deposit webhooks for link payments carry
+`payment_link: { reference, merchant_reference }`.

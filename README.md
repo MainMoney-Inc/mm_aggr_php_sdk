@@ -63,7 +63,7 @@ Create a hosted payment page and send the returned `url` to your customer
 
 ```php
 $link = $client->paymentLinks->create([
-    'reference' => 'INV-1042',
+    'merchant_reference' => 'INV-1042', // yours, mandatory
     'amount' => '25.00',
     'currency' => 'USD',
     'expires_at' => '2026-12-31T23:59:59Z', // optional
@@ -75,6 +75,19 @@ $link['url'];                                  // customer pays here
 $client->paymentLinks->list(['status' => 'ACTIVE']);
 $client->paymentLinks->get($link['id']);
 $client->paymentLinks->cancel($link['id']);    // ACTIVE links only
+```
+
+A link has two references: `reference` (`PL...`) is MainMoney's internal one, `merchant_reference` is yours and
+must not already be used by one of your payment links or deposits. For a reusable link (donations, a generic card
+link) do not create one per request:
+
+```php
+$donate = $client->paymentLinks->getOrCreate([
+    'merchant_reference' => 'DONATE', 'amount_mode' => 'free', 'currency' => 'USD', 'single_use' => false,
+]);
+$session = $client->paymentLinks->createSession($donate['id'], [
+    'title' => 'Order 42', 'merchant_reference' => 'ORD-42', 'amount' => '30.00', // this payer only, 24 hours
+]);
 ```
 
 Pass `merchantAccount: $sellerId` to any method to act on behalf of a seller.

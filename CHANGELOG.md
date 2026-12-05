@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.3.0
+
+- **Breaking:** payment link payloads use `merchant_reference` (mandatory) instead of `reference`; the response `reference` is now the internal `PL...` reference.
+- Added `paymentLinks->getOrCreate`, `findByMerchantReference` and `createSession` (per-payment title, description, reference and amount).
+
 ## 0.2.0
 
 - Added `paymentLinks` resource: `create`, `list`, `get`, `cancel` for the Payment Links API (API key scope `PAYMENT_LINK`).

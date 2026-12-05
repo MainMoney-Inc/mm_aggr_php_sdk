@@ -305,7 +305,7 @@ final class ClientTest extends TestCase
         $client = $this->clientWithMock([$this->tokenResponse(), $this->linkJson()], $mock);
 
         $link = $client->paymentLinks->create(
-            ['reference' => 'INV-1', 'amount' => '25.00', 'currency' => 'USD', 'single_use' => true],
+            ['merchant_reference' => 'INV-1', 'amount' => '25.00', 'currency' => 'USD', 'single_use' => true],
             idempotencyKey: 'sess-1',
         );
 
@@ -313,9 +313,37 @@ final class ClientTest extends TestCase
         $request = $mock->history[1];
         self::assertSame('POST', $request['method']);
         self::assertStringEndsWith('/api/v1/payment-links/', $request['uri']);
-        self::assertSame('INV-1', $request['options']['json']['reference']);
+        self::assertSame('INV-1', $request['options']['json']['merchant_reference']);
         self::assertSame('sess-1', $request['options']['headers']['Idempotency-Key']);
         self::assertArrayNotHasKey('X-Merchant-Account', $request['options']['headers']);
+    }
+
+    public function testPaymentLinksGetOrCreateFindAndSession(): void
+    {
+        $mock = new MockHttpClient();
+        $client = $this->clientWithMock(
+            [
+                $this->tokenResponse(),
+                $this->linkJson(),
+                new HttpResponse(200, json_encode(['count' => 1, 'results' => [['merchant_reference' => 'INV-1']]], JSON_THROW_ON_ERROR)),
+                new HttpResponse(200, json_encode(['count' => 0, 'results' => []], JSON_THROW_ON_ERROR)),
+                new HttpResponse(201, json_encode(['url' => 'https://pay.example.test/l/abc?s=signed'], JSON_THROW_ON_ERROR)),
+            ],
+            $mock,
+        );
+
+        $client->paymentLinks->getOrCreate(['merchant_reference' => 'DONATE', 'amount_mode' => 'free', 'currency' => 'USD']);
+        $found = $client->paymentLinks->findByMerchantReference('INV-1');
+        $missing = $client->paymentLinks->findByMerchantReference('NOPE');
+        $session = $client->paymentLinks->createSession('link-1', ['title' => 'Order 42', 'amount' => '30.00']);
+
+        self::assertStringEndsWith('/api/v1/payment-links/get-or-create/', $mock->history[1]['uri']);
+        self::assertSame('INV-1', $found['merchant_reference']);
+        self::assertNull($missing);
+        self::assertSame(['merchant_reference' => 'INV-1'], $mock->history[2]['options']['query']);
+        self::assertStringEndsWith('/api/v1/payment-links/link-1/sessions/', $mock->history[4]['uri']);
+        self::assertSame('Order 42', $mock->history[4]['options']['json']['title']);
+        self::assertStringContainsString('?s=', $session['url']);
     }
 
     public function testPaymentLinksListPassesStatusFilter(): void
